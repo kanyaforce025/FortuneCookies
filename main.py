@@ -26,7 +26,7 @@ from PyQt5.QtWidgets import (
 QLocale.setDefault(QLocale(QLocale.English, QLocale.UnitedStates))
 
 # นำเข้าไฟล์ Logic ของเพื่อนทั้ง 2 คน
-from StopWatch import StopwatchLogic, format_time
+from StopWatch import StopwatchLogic
 from extra_logic import CountdownLogic, WeatherLogic
 
 BEST_TIME_FILE = "best_time.json"
@@ -87,15 +87,12 @@ class FortuneCookiesApp(QMainWindow):
         self.current_theme_idx = 0
         self.current_mode = "stopwatch"
 
-        # เก็บประวัติ Best Practice (Stop) และ Lap Records
         self.best_practices = []
         self.lap_records = []
 
-        # ค่าสถิติเวลาที่นานที่สุดที่บันทึกถาวรลงไฟล์ (Longest Time)
         self.longest_ms = 0
-        self.longest_time_str = "00:00:00.0"
+        self.longest_time_str = "00:00:00.00"
 
-        # สร้างตัวแปรควบคุม Logic จากไฟล์เพื่อน
         self.stopwatch = StopwatchLogic(self)
         self.countdown = CountdownLogic(self)
         self.weather = WeatherLogic(self)
@@ -104,12 +101,23 @@ class FortuneCookiesApp(QMainWindow):
         self._setup_shortcuts()
         self._connect_signals()
 
-        # โหลดสถิติเวลาที่นานที่สุดจากไฟล์ best_time.json ตอนเปิดโปรแกรม
         self._load_longest_time()
 
         self.apply_theme("christmas")
         self._switch_mode("stopwatch")
         self.weather.fetch_weather()
+
+    # =========================================================
+    # ฟังก์ชันจัดรูปแบบทศนิยม 2 ตำแหน่ง (00:00:00.00) วางตรงนี้
+    # =========================================================
+    def _format_hundredths(self, total_ms: int) -> str:
+        if total_ms < 0:
+            total_ms = 0
+        hours = total_ms // 3_600_000
+        minutes = (total_ms % 3_600_000) // 60_000
+        seconds = (total_ms % 60_000) // 1_000
+        hundredths = (total_ms % 1_000) // 10
+        return f"{hours:02d}:{minutes:02d}:{seconds:02d}.{hundredths:02d}"
 
     def _init_ui(self):
         central = QWidget()
@@ -118,9 +126,7 @@ class FortuneCookiesApp(QMainWindow):
         self.main_layout.setSpacing(14)
         self.main_layout.setContentsMargins(18, 16, 18, 18)
 
-        # =========================================================
-        # 1. TOP BAR: สภาพอากาศ | สลับ Stopwatch <-> Countdown | ธีม
-        # =========================================================
+        # 1. TOP BAR
         self.top_bar_card = QFrame()
         top_layout = QHBoxLayout(self.top_bar_card)
         top_layout.setContentsMargins(12, 8, 12, 8)
@@ -154,15 +160,11 @@ class FortuneCookiesApp(QMainWindow):
 
         self.main_layout.addWidget(self.top_bar_card)
 
-        # =========================================================
-        # 2. STACKED PAGES: สลับหน้าหลักระหว่าง Stopwatch กับ Countdown
-        # =========================================================
+        # 2. STACKED PAGES
         self.pages = QStackedWidget()
         self.main_layout.addWidget(self.pages)
 
-        # ---------------------------------------------------------
         # หน้า 1: STOPWATCH PAGE
-        # ---------------------------------------------------------
         sw_page = QWidget()
         sw_page_layout = QVBoxLayout(sw_page)
         sw_page_layout.setContentsMargins(0, 0, 0, 0)
@@ -177,12 +179,11 @@ class FortuneCookiesApp(QMainWindow):
         self.sw_title.setAlignment(Qt.AlignCenter)
         self.sw_title.setFont(QFont("Segoe UI", 13, QFont.Bold))
 
-        # ป้ายแสดงสถิติเวลาที่นานที่สุดที่จำไว้ในไฟล์ (Challenge ข้อ 2)
-        self.longest_label = QLabel("🏆 Longest Time: 00:00:00.0")
+        self.longest_label = QLabel("🏆 Longest Time: 00:00:00.00")
         self.longest_label.setAlignment(Qt.AlignCenter)
         self.longest_label.setFont(QFont("Consolas", 12, QFont.Bold))
 
-        self.sw_display = QLabel("00:00:00.0")
+        self.sw_display = QLabel("00:00:00.00")
         self.sw_display.setAlignment(Qt.AlignCenter)
         self.sw_display.setFont(QFont("Consolas", 52, QFont.Bold))
 
@@ -210,11 +211,10 @@ class FortuneCookiesApp(QMainWindow):
         sw_layout.addLayout(sw_btn_row)
         sw_page_layout.addWidget(self.sw_card)
 
-        # ส่วนตาราง 2 ฝั่ง: Best Practice (Stop) & Lap Records
+        # ตาราง 2 ฝั่ง: Best Practice (Stop) & Lap Records
         records_split = QHBoxLayout()
         records_split.setSpacing(12)
 
-        # --- กล่องซ้าย: Best Practice (เรียงเวลานานที่สุดขึ้นก่อน) ---
         self.bp_card = QFrame()
         bp_layout = QVBoxLayout(self.bp_card)
 
@@ -237,7 +237,6 @@ class FortuneCookiesApp(QMainWindow):
         bp_layout.addLayout(bp_header)
         bp_layout.addWidget(self.bp_list)
 
-        # --- กล่องขวา: Lap Records ---
         self.lap_card = QFrame()
         lap_layout = QVBoxLayout(self.lap_card)
 
@@ -266,9 +265,7 @@ class FortuneCookiesApp(QMainWindow):
 
         self.pages.addWidget(sw_page)
 
-        # ---------------------------------------------------------
         # หน้า 2: COUNTDOWN TIMER PAGE
-        # ---------------------------------------------------------
         cd_page = QWidget()
         cd_page_layout = QVBoxLayout(cd_page)
         cd_page_layout.setContentsMargins(0, 0, 0, 0)
@@ -341,7 +338,6 @@ class FortuneCookiesApp(QMainWindow):
         cd_page_layout.addWidget(self.cd_card)
         self.pages.addWidget(cd_page)
 
-        # ปิด Focus ของปุ่มทั้งหมด เพื่อไม่ให้ปุ่ม Spacebar ไปกดปุ่มซ้ำซ้อน
         for btn in self.findChildren(QPushButton):
             btn.setFocusPolicy(Qt.NoFocus)
         for lst in self.findChildren(QListWidget):
@@ -349,9 +345,6 @@ class FortuneCookiesApp(QMainWindow):
 
         self.countdown.set_time(0, 5, 0)
 
-    # =========================================================
-    # Challenge ข้อ 3: ใช้คลาส QShortcut กับ Qt.Key_Space
-    # =========================================================
     def _setup_shortcuts(self):
         self.space_shortcut = QShortcut(QKeySequence(Qt.Key_Space), self)
         self.space_shortcut.activated.connect(self._handle_spacebar_shortcut)
@@ -376,7 +369,10 @@ class FortuneCookiesApp(QMainWindow):
         self.nav_sw_btn.clicked.connect(lambda: self._switch_mode("stopwatch"))
         self.nav_cd_btn.clicked.connect(lambda: self._switch_mode("countdown"))
 
-        self.stopwatch.time_updated.connect(self.sw_display.setText)
+        # อัปเดตตัวเลขหน้าจอเป็นทศนิยม 2 ตำแหน่ง (00:00:00.00)
+        self.stopwatch.time_updated.connect(
+            lambda _: self.sw_display.setText(self._format_hundredths(self.stopwatch.get_elapsed_ms()))
+        )
         self.sw_start_btn.clicked.connect(self.stopwatch.start)
         self.sw_stop_btn.clicked.connect(self._handle_sw_stop)
         self.sw_lap_btn.clicked.connect(self._handle_sw_lap)
@@ -399,25 +395,22 @@ class FortuneCookiesApp(QMainWindow):
         self.refresh_weather_btn.clicked.connect(lambda: self.weather.fetch_weather())
         self.theme_btn.clicked.connect(self._cycle_theme)
 
-    # =========================================================
-    # Challenge ข้อ 2: บันทึกและโหลดสถิติเวลาที่นานที่สุดลงไฟล์
-    # =========================================================
     def _load_longest_time(self):
         if os.path.exists(BEST_TIME_FILE):
             try:
                 with open(BEST_TIME_FILE, "r", encoding="utf-8") as f:
                     data = json.load(f)
                     self.longest_ms = int(data.get("longest_ms", 0))
-                    self.longest_time_str = data.get("longest_time_str", format_time(self.longest_ms))
+                    self.longest_time_str = self._format_hundredths(self.longest_ms)
             except Exception:
                 self.longest_ms = 0
-                self.longest_time_str = "00:00:00.0"
+                self.longest_time_str = "00:00:00.00"
         self.longest_label.setText(f"🏆 Longest Time: {self.longest_time_str}")
 
     def _check_and_save_longest_time(self, elapsed_ms: int):
         if elapsed_ms > self.longest_ms:
             self.longest_ms = elapsed_ms
-            self.longest_time_str = format_time(elapsed_ms)
+            self.longest_time_str = self._format_hundredths(elapsed_ms)
             self.longest_label.setText(f"🏆 Longest Time: {self.longest_time_str}")
             try:
                 with open(BEST_TIME_FILE, "w", encoding="utf-8") as f:
@@ -434,34 +427,29 @@ class FortuneCookiesApp(QMainWindow):
             except Exception as e:
                 print("Save best time error:", e)
 
-    # =========================================================
-    # จัดการ Stop (Best Practice), Lap และ Reset ตามโจทย์ข้อ 1-2
-    # =========================================================
     def _handle_sw_stop(self):
         if not self.stopwatch._is_running:
             return
-        stopped_time = self.stopwatch.stop(record_stop=False)
+        self.stopwatch.stop(record_stop=False)
         elapsed_ms = self.stopwatch.get_elapsed_ms()
+        stopped_time = self._format_hundredths(elapsed_ms)
 
         if elapsed_ms > 0:
-            # ตรวจสอบและอัปเดตสถิติเวลานานที่สุดลงไฟล์ทันทีที่กด Stop
             self._check_and_save_longest_time(elapsed_ms)
-
             self.best_practices.append({
                 "time_str": stopped_time,
                 "elapsed_ms": elapsed_ms,
                 "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             })
-            # เรียงลำดับจากเวลาที่นานที่สุด (มากที่สุด) ไปน้อยที่สุด
             self.best_practices.sort(key=lambda x: x["elapsed_ms"], reverse=True)
             self._refresh_best_practice_list()
 
     def _handle_sw_lap(self):
-        # กด Lap เพิ่มเวลาต่อท้ายโดยที่นาฬิกาหลักยังเดินหน้าต่อไม่หยุด
-        if self.stopwatch.get_elapsed_ms() > 0:
+        elapsed_ms = self.stopwatch.get_elapsed_ms()
+        if elapsed_ms > 0:
             entry = {
                 "round": len(self.lap_records) + 1,
-                "time_str": self.stopwatch.get_formatted_time(),
+                "time_str": self._format_hundredths(elapsed_ms),
                 "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             }
             self.lap_records.append(entry)
@@ -469,13 +457,12 @@ class FortuneCookiesApp(QMainWindow):
             self.lap_list.scrollToBottom()
 
     def _handle_sw_reset(self):
-        # ตรวจสอบสถิติเวลานานที่สุดก่อนรีเซ็ต (ตามโจทย์ข้อ 2: เมื่อกด Stop หรือ Reset)
         current_ms = self.stopwatch.get_elapsed_ms()
         if current_ms > 0:
             self._check_and_save_longest_time(current_ms)
 
         self.stopwatch.reset(clear_records=False)
-        # ล้างรายการ Lap ให้ว่างเมื่อกด Reset (ตามโจทย์ข้อ 1)
+        self.sw_display.setText("00:00:00.00")
         self._clear_lap()
 
     def _refresh_best_practice_list(self):
@@ -524,9 +511,6 @@ class FortuneCookiesApp(QMainWindow):
                     writer.writerow([item["round"], item["time_str"], item["timestamp"]])
             QMessageBox.information(self, "บันทึกสำเร็จ", f"ส่งออกประวัติ Lap เรียบร้อยที่:\n{file_path}")
 
-    # =========================================================
-    # สลับหน้า Top Bar และ Countdown
-    # =========================================================
     def _switch_mode(self, mode):
         self.current_mode = mode
         self.pages.setCurrentIndex(0 if mode == "stopwatch" else 1)
@@ -554,9 +538,6 @@ class FortuneCookiesApp(QMainWindow):
     def _handle_cd_finished(self, message):
         QMessageBox.information(self, "⏰ แจ้งเตือนหมดเวลา", message)
 
-    # =========================================================
-    # ระบบสลับ 3 ธีม (Christmas -> Dark -> Light)
-    # =========================================================
     def _cycle_theme(self):
         self.current_theme_idx = (self.current_theme_idx + 1) % len(self.theme_order)
         self.apply_theme(self.theme_order[self.current_theme_idx])
