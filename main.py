@@ -2,9 +2,16 @@ import sys
 import os
 import json
 import csv
+import math
+import wave
+import struct
+import random
+import tempfile
+import threading
+import winsound
 from datetime import datetime
-from PyQt5.QtCore import Qt, QLocale
-from PyQt5.QtGui import QFont, QKeySequence
+from PyQt5.QtCore import Qt, QLocale, QTimer, QTime
+from PyQt5.QtGui import QFont, QKeySequence, QPixmap
 from PyQt5.QtWidgets import (
     QApplication,
     QMainWindow,
@@ -20,6 +27,8 @@ from PyQt5.QtWidgets import (
     QFrame,
     QStackedWidget,
     QShortcut,
+    QComboBox,
+    QTimeEdit,
 )
 
 # บังคับใช้เลขอารบิก (0-9) ทั่วทั้งโปรแกรม
@@ -29,7 +38,57 @@ QLocale.setDefault(QLocale(QLocale.English, QLocale.UnitedStates))
 from StopWatch import StopwatchLogic
 from extra_logic import CountdownLogic, WeatherLogic
 
-BEST_TIME_FILE = "best_time.json"
+# อ้างอิงตำแหน่งไฟล์จากโฟลเดอร์เดียวกับ main.py เสมอ (กันปัญหาเปิดจากโฟลเดอร์อื่นแล้วหาไฟล์ไม่เจอ)
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+BEST_TIME_FILE = os.path.join(BASE_DIR, "best_time.json")
+CUSTOM_CHRISTMAS_WAV = os.path.join(BASE_DIR, "mistletoe.wav")
+FORTUNE_IMAGES_DIR = os.path.join(BASE_DIR, "fortune_images")
+
+FORTUNES = [
+    "🌟 วันนี้โค้ดจะรันผ่านตั้งแต่ครั้งแรกโดยไม่มี Error!",
+    "🍀 โชคดีกำลังเข้ามา ลองเสี่ยงทายหยุดเวลาให้ตรงเลขสวยดูสิ",
+    "🎁 ของขวัญชิ้นใหญ่รออยู่ปลายทาง อย่าเพิ่งยอมแพ้!",
+    "❄️ พักสายตาสัก 5 นาที แล้วไอเดียดี ๆ จะแล่นเข้ามา",
+    "🔥 พลังงานเต็มเปี่ยม เหมาะกับการเคลียร์งานค้างให้จบในวันนี้",
+    "✨ มีข่าวดีเรื่องการเรียนหรือโปรเจกต์รอคุณอยู่เร็ว ๆ นี้",
+    "🍪 คุกกี้ทำนายว่า: ความพยายามที่คุณทำอยู่กำลังจะออกดอกออกผล!",
+    "💖 ส่งความรักและกำลังใจให้คนเก่ง วันนี้คุณทำได้ดีมากแล้ว!",
+    "🌈 เหนื่อยนักก็พักกอดกันก่อน แล้วค่อยลุยต่อนะ!",
+    "💸 เงินทองและโชคลาภกำลังเดินทางมาหาคุณในเร็ว ๆ นี้!",
+    "🌻 คุณเก่งกว่าที่ตัวเองคิดเยอะเลย ภูมิใจในทุกก้าวที่เดินมานะ",
+    "🐱 น้องแมวส่งพลังใจให้! ขอให้วันนี้มีแต่เรื่องน่ารัก ๆ เข้ามา",
+    "🎯 สิ่งที่ตั้งใจและทุ่มเทไว้ กำลังจะสำเร็จอย่างสวยงามเกินคาด",
+    "☀️ ทุกเช้าคือโอกาสใหม่ วันนี้จะเป็นวันที่สดใสของคุณแน่นอน",
+    "🎉 เตรียมฉลองได้เลย ความสำเร็จเล็ก ๆ กำลังพาไปสู่ความสำเร็จใหญ่",
+    "💫 รอยยิ้มของคุณทำให้โลกใบนี้สดใสขึ้น ยิ้มเยอะ ๆ นะวันนี้",
+    "🚀 อุปสรรคที่เจอตอนนี้ แค่ทางผ่านที่จะทำให้คุณเก่งขึ้นกว่าเดิม",
+    "🍵 พักจิบน้ำเย็น ๆ หายใจลึก ๆ แล้วทุกอย่างจะราบรื่นขึ้นเอง",
+    "📚 ความรู้และทักษะที่สะสมมา จะช่วยให้คุณผ่านทุกโจทย์ไปได้สบาย",
+    "💌 กำลังจะมีคนใจดีหรือข้อความดี ๆ เข้ามาเติมพลังให้คุณ",
+    "🌟 คุณสมควรได้รับความสุขและสิ่งดี ๆ ในทุก ๆ วัน",
+    "🍀 จังหวะชีวิตกำลังเข้าข้าง คิดสิ่งใดก็ขอให้สมหวังดังใจ",
+    "🎀 ความใจดีของคุณจะย้อนกลับมาหาคุณในรูปแบบของโชคดี",
+    "🏆 ผลงานชิ้นนี้จะออกมาปังและได้รับคำชมอย่างแน่นอน!",
+    "🧸 อย่ากดดันตัวเองมากเกินไป แค่ทำวันนี้ให้ดีที่สุดก็เก่งมากแล้ว",
+    "✨ ปาฏิหาริย์เล็ก ๆ มักเกิดขึ้นกับคนที่ไม่ยอมแพ้เสมอ",
+    "🌙 คืนนี้ขอให้หลับสนิท ฝันดี และตื่นมาพร้อมพลังเต็มร้อย",
+    "🎈 เรื่องที่เคยกังวลใจกำลังจะคลี่คลายไปในทางที่ดีขึ้น",
+    "🍓 ขอให้วันนี้เจอของอร่อยและเรื่องที่ทำให้หัวใจพองโต",
+    "💎 คุณมีคุณค่าในแบบของตัวเอง ไม่ต้องเปรียบเทียบกับใครเลย",
+    "🌊 ปล่อยวางเรื่องเครียด ๆ แล้วโฟกัสกับความสุขตรงหน้ากันเถอะ",
+    "🎶 ขอให้ทั้งวันมีแต่จังหวะดี ๆ ราบรื่นเหมือนเปิดเพลงโปรดฟัง",
+    "🐾 ก้าวทีละนิดก็ถึงเส้นชัยได้ ขอแค่ไม่หยุดเดิน",
+    "🌻 ดอกไม้ยังรอเวลาบาน ความสำเร็จของคุณก็กำลังผลิบานเช่นกัน",
+    "🎁 วันนี้จะมีเรื่องเซอร์ไพรส์เล็ก ๆ ที่ทำให้คุณยิ้มออกทั้งวัน!",
+]
+
+ALARM_SOUNDS = {
+    "bell": "🔔 เสียงกริ่งมาตรฐาน (Classic Bell)",
+    "fast_beep": "🚨 เสียงปลุกถี่ (Fast Beep)",
+    "chime": "🎵 เสียงระฆังนุ่มนวล (Soft Chime)",
+    "fanfare": "🎺 เสียงแตรปลุกพลัง (Morning Fanfare)",
+    "christmas_bell": "🎅 เสียงกล่องดนตรีคริสต์มาส (ธีม Christmas)",
+}
 
 THEMES = {
     "christmas": {
@@ -81,7 +140,7 @@ class FortuneCookiesApp(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("🎄 FortuneCookies Stopwatch & Timer")
-        self.setMinimumSize(720, 650)
+        self.setMinimumSize(820, 680)
 
         self.theme_order = ["christmas", "dark", "light"]
         self.current_theme_idx = 0
@@ -93,6 +152,17 @@ class FortuneCookiesApp(QMainWindow):
         self.longest_ms = 0
         self.longest_time_str = "00:00:00.00"
 
+        # ตัวแปรระบบนาฬิกาปลุก
+        self.alarm_enabled = False
+        self.alarm_time = QTime(7, 0)
+        self.alarm_sound_key = "bell"
+        self.last_triggered_minute = ""
+
+        # ตัวแปรเก็บประวัติการสุ่ม Fortune
+        self.fortune_count = 0
+        self.last_fortune_text = ""
+        self.last_fortune_image = ""
+
         self.stopwatch = StopwatchLogic(self)
         self.countdown = CountdownLogic(self)
         self.weather = WeatherLogic(self)
@@ -100,6 +170,7 @@ class FortuneCookiesApp(QMainWindow):
         self._init_ui()
         self._setup_shortcuts()
         self._connect_signals()
+        self._setup_alarm_timer()
 
         self._load_longest_time()
 
@@ -108,7 +179,87 @@ class FortuneCookiesApp(QMainWindow):
         self.weather.fetch_weather()
 
     # =========================================================
-    # ฟังก์ชันจัดรูปแบบทศนิยม 2 ตำแหน่ง (00:00:00.00) วางตรงนี้
+    # ระบบสร้างและเล่นเสียงกล่องดนตรีออกลำโพงหลักโดยตรง
+    # =========================================================
+    def _build_wav_file(self, notes):
+        sample_rate = 44100
+        tmp_path = os.path.join(tempfile.gettempdir(), "fortunecookies_alert.wav")
+
+        with wave.open(tmp_path, "w") as wav_file:
+            wav_file.setnchannels(1)
+            wav_file.setsampwidth(2)
+            wav_file.setframerate(sample_rate)
+
+            frames = bytearray()
+            for freq, duration_sec in notes:
+                num_samples = int(sample_rate * duration_sec)
+                for i in range(num_samples):
+                    if freq <= 0:
+                        sample = 0
+                    else:
+                        t = i / sample_rate
+                        attack = min(1.0, t / 0.015)
+                        decay = math.exp(-3.2 * t)
+                        envelope = attack * decay
+                        val = (
+                            0.70 * math.sin(2.0 * math.pi * freq * t)
+                            + 0.22 * math.sin(2.0 * math.pi * (freq * 2) * t)
+                            + 0.08 * math.sin(2.0 * math.pi * (freq * 3) * t)
+                        )
+                        sample = int(val * 32767 * 0.85 * envelope)
+                    frames.extend(struct.pack("<h", sample))
+            wav_file.writeframes(bytes(frames))
+
+        return tmp_path
+
+    def _stop_alert_sound(self):
+        winsound.PlaySound(None, winsound.SND_PURGE)
+
+    def _play_alert_sound(self, sound_key="bell", is_test=False, loop=False):
+        use_christmas_song = (sound_key == "christmas_bell") or (
+            self.theme_order[self.current_theme_idx] == "christmas" and not is_test
+        )
+
+        def _sound_worker():
+            try:
+                flags = winsound.SND_FILENAME | winsound.SND_ASYNC
+                if loop:
+                    flags |= winsound.SND_LOOP
+
+                if use_christmas_song:
+                    if os.path.exists(CUSTOM_CHRISTMAS_WAV):
+                        winsound.PlaySound(CUSTOM_CHRISTMAS_WAV, flags)
+                        return
+
+                    festive_notes = [
+                        (659.25, 0.24), (659.25, 0.24), (659.25, 0.48),
+                        (659.25, 0.24), (659.25, 0.24), (659.25, 0.48),
+                        (659.25, 0.24), (783.99, 0.24), (523.25, 0.34), (587.33, 0.16),
+                        (659.25, 0.72), (0, 0.12),
+                        (698.46, 0.24), (698.46, 0.24), (698.46, 0.34), (698.46, 0.16),
+                        (698.46, 0.24), (659.25, 0.24), (659.25, 0.24), (659.25, 0.12), (659.25, 0.12),
+                        (659.25, 0.24), (587.33, 0.24), (587.33, 0.24), (659.25, 0.24),
+                        (587.33, 0.48), (783.99, 0.48), (0, 0.35),
+                    ]
+                    wav_path = self._build_wav_file(festive_notes)
+                    winsound.PlaySound(wav_path, flags)
+                else:
+                    melodies = {
+                        "bell": [(1046.5, 0.25), (1318.5, 0.45), (0, 0.1), (1046.5, 0.25), (1318.5, 0.5), (0, 0.3)],
+                        "fast_beep": [(1400, 0.12), (0, 0.08)] * 5 + [(0, 0.25)],
+                        "chime": [(523.25, 0.22), (659.25, 0.22), (783.99, 0.22), (1046.5, 0.55), (0, 0.3)],
+                        "fanfare": [(523.25, 0.16), (659.25, 0.16), (783.99, 0.16), (1046.5, 0.45), (783.99, 0.18), (1046.5, 0.6), (0, 0.3)],
+                    }
+                    notes = melodies.get(sound_key, melodies["bell"])
+                    wav_path = self._build_wav_file(notes)
+                    winsound.PlaySound(wav_path, flags)
+            except Exception:
+                winsound.PlaySound("SystemExclamation", winsound.SND_ALIAS | winsound.SND_ASYNC)
+
+        threading.Thread(target=_sound_worker, daemon=True).start()
+
+    # =========================================================
+    # ฟังก์ชันจัดรูปแบบทศนิยม 2 ตำแหน่ง (00:00:00.00)
     # =========================================================
     def _format_hundredths(self, total_ms: int) -> str:
         if total_ms < 0:
@@ -130,7 +281,7 @@ class FortuneCookiesApp(QMainWindow):
         self.top_bar_card = QFrame()
         top_layout = QHBoxLayout(self.top_bar_card)
         top_layout.setContentsMargins(12, 8, 12, 8)
-        top_layout.setSpacing(10)
+        top_layout.setSpacing(8)
 
         self.weather_label = QLabel("กำลังโหลดอากาศ...")
         self.weather_label.setFont(QFont("Segoe UI", 9, QFont.Bold))
@@ -139,11 +290,17 @@ class FortuneCookiesApp(QMainWindow):
         self.refresh_weather_btn.setToolTip("อัปเดตสภาพอากาศ")
 
         self.nav_sw_btn = QPushButton("⏱️ Stopwatch")
-        self.nav_cd_btn = QPushButton("⏳ Countdown Timer")
-        for btn in [self.nav_sw_btn, self.nav_cd_btn]:
+        self.nav_cd_btn = QPushButton("⏳ Countdown")
+        self.nav_alarm_btn = QPushButton("⏰ Alarm: ปิด")
+        self.nav_fortune_btn = QPushButton("🥠 Fortune")
+
+        for btn in [self.nav_sw_btn, self.nav_cd_btn, self.nav_alarm_btn, self.nav_fortune_btn]:
             btn.setMinimumHeight(34)
-            btn.setFont(QFont("Segoe UI", 10, QFont.Bold))
+            btn.setFont(QFont("Segoe UI", 9, QFont.Bold))
             btn.setCursor(Qt.PointingHandCursor)
+
+        self.nav_alarm_btn.setToolTip("เปิดหน้าตั้งนาฬิกาปลุก")
+        self.nav_fortune_btn.setToolTip("เปิดหน้าสุ่มคุกกี้เสี่ยงทาย")
 
         self.theme_btn = QPushButton("🎄 Christmas")
         self.theme_btn.setMinimumHeight(34)
@@ -155,6 +312,8 @@ class FortuneCookiesApp(QMainWindow):
         top_layout.addStretch()
         top_layout.addWidget(self.nav_sw_btn)
         top_layout.addWidget(self.nav_cd_btn)
+        top_layout.addWidget(self.nav_alarm_btn)
+        top_layout.addWidget(self.nav_fortune_btn)
         top_layout.addStretch()
         top_layout.addWidget(self.theme_btn)
 
@@ -164,7 +323,9 @@ class FortuneCookiesApp(QMainWindow):
         self.pages = QStackedWidget()
         self.main_layout.addWidget(self.pages)
 
-        # หน้า 1: STOPWATCH PAGE
+        # -----------------------------------------------------
+        # หน้า 1 (index 0): STOPWATCH PAGE
+        # -----------------------------------------------------
         sw_page = QWidget()
         sw_page_layout = QVBoxLayout(sw_page)
         sw_page_layout.setContentsMargins(0, 0, 0, 0)
@@ -211,7 +372,6 @@ class FortuneCookiesApp(QMainWindow):
         sw_layout.addLayout(sw_btn_row)
         sw_page_layout.addWidget(self.sw_card)
 
-        # ตาราง 2 ฝั่ง: Best Practice (Stop) & Lap Records
         records_split = QHBoxLayout()
         records_split.setSpacing(12)
 
@@ -265,7 +425,9 @@ class FortuneCookiesApp(QMainWindow):
 
         self.pages.addWidget(sw_page)
 
-        # หน้า 2: COUNTDOWN TIMER PAGE
+        # -----------------------------------------------------
+        # หน้า 2 (index 1): COUNTDOWN TIMER PAGE
+        # -----------------------------------------------------
         cd_page = QWidget()
         cd_page_layout = QVBoxLayout(cd_page)
         cd_page_layout.setContentsMargins(0, 0, 0, 0)
@@ -338,6 +500,139 @@ class FortuneCookiesApp(QMainWindow):
         cd_page_layout.addWidget(self.cd_card)
         self.pages.addWidget(cd_page)
 
+        # -----------------------------------------------------
+        # หน้า 3 (index 2): ALARM CLOCK PAGE
+        # -----------------------------------------------------
+        alarm_page = QWidget()
+        alarm_page_layout = QVBoxLayout(alarm_page)
+        alarm_page_layout.setContentsMargins(0, 0, 0, 0)
+
+        self.alarm_card = QFrame()
+        alarm_layout = QVBoxLayout(self.alarm_card)
+        alarm_layout.setSpacing(16)
+        alarm_layout.setContentsMargins(36, 28, 36, 28)
+
+        self.alarm_title = QLabel("⏰ ALARM CLOCK (ตั้งนาฬิกาปลุก) 🔔")
+        self.alarm_title.setAlignment(Qt.AlignCenter)
+        self.alarm_title.setFont(QFont("Segoe UI", 14, QFont.Bold))
+
+        self.alarm_status_label = QLabel("สถานะ: ปิดการปลุกอยู่")
+        self.alarm_status_label.setAlignment(Qt.AlignCenter)
+        self.alarm_status_label.setFont(QFont("Segoe UI", 12, QFont.Bold))
+
+        time_box_row = QHBoxLayout()
+        time_box_row.addStretch()
+        self.alarm_time_edit = QTimeEdit()
+        self.alarm_time_edit.setLocale(arabic_locale)
+        self.alarm_time_edit.setDisplayFormat("HH:mm")
+        self.alarm_time_edit.setTime(self.alarm_time)
+        self.alarm_time_edit.setAlignment(Qt.AlignCenter)
+        self.alarm_time_edit.setFont(QFont("Consolas", 42, QFont.Bold))
+        self.alarm_time_edit.setMinimumSize(240, 76)
+        time_box_row.addWidget(self.alarm_time_edit)
+        time_box_row.addStretch()
+
+        sound_row = QHBoxLayout()
+        sound_row.setSpacing(10)
+        lbl_sound = QLabel("🎵 เสียงปลุก:")
+        lbl_sound.setFont(QFont("Segoe UI", 11, QFont.Bold))
+
+        self.alarm_sound_combo = QComboBox()
+        self.alarm_sound_combo.setMinimumHeight(40)
+        self.alarm_sound_combo.setFont(QFont("Segoe UI", 10))
+        for key, label in ALARM_SOUNDS.items():
+            self.alarm_sound_combo.addItem(label, key)
+
+        self.alarm_test_btn = QPushButton("🔊 ทดสอบเสียง")
+        self.alarm_test_btn.setMinimumHeight(40)
+        self.alarm_test_btn.setFont(QFont("Segoe UI", 10, QFont.Bold))
+        self.alarm_test_btn.setCursor(Qt.PointingHandCursor)
+
+        sound_row.addWidget(lbl_sound)
+        sound_row.addWidget(self.alarm_sound_combo, 1)
+        sound_row.addWidget(self.alarm_test_btn)
+
+        self.alarm_note_lbl = QLabel("🎅 หมายเหตุ: หากเปิดธีม Christmas เสียงปลุกจริงจะเป็นเสียงกล่องดนตรีคริสต์มาสอัตโนมัติ!")
+        self.alarm_note_lbl.setAlignment(Qt.AlignCenter)
+        self.alarm_note_lbl.setFont(QFont("Segoe UI", 9))
+
+        alarm_btn_row = QHBoxLayout()
+        alarm_btn_row.setSpacing(14)
+        self.alarm_enable_btn = QPushButton("✅ เปิดใช้งานนาฬิกาปลุก")
+        self.alarm_disable_btn = QPushButton("🔕 ปิดการปลุก")
+
+        for btn in [self.alarm_enable_btn, self.alarm_disable_btn]:
+            btn.setMinimumHeight(46)
+            btn.setFont(QFont("Segoe UI", 11, QFont.Bold))
+            btn.setCursor(Qt.PointingHandCursor)
+            alarm_btn_row.addWidget(btn)
+
+        alarm_layout.addStretch()
+        alarm_layout.addWidget(self.alarm_title)
+        alarm_layout.addWidget(self.alarm_status_label)
+        alarm_layout.addLayout(time_box_row)
+        alarm_layout.addLayout(sound_row)
+        alarm_layout.addWidget(self.alarm_note_lbl)
+        alarm_layout.addLayout(alarm_btn_row)
+        alarm_layout.addStretch()
+
+        alarm_page_layout.addWidget(self.alarm_card)
+        self.pages.addWidget(alarm_page)
+
+        # -----------------------------------------------------
+        # หน้า 4 (index 3): FORTUNE COOKIES PAGE (สุ่มได้หลายครั้ง + รูปแมว)
+        # -----------------------------------------------------
+        fortune_page = QWidget()
+        fortune_page_layout = QVBoxLayout(fortune_page)
+        fortune_page_layout.setContentsMargins(0, 0, 0, 0)
+
+        self.fortune_card = QFrame()
+        fortune_layout = QVBoxLayout(self.fortune_card)
+        fortune_layout.setSpacing(14)
+        fortune_layout.setContentsMargins(28, 22, 28, 22)
+
+        self.fortune_title = QLabel("🥠 FORTUNE COOKIES (คุกกี้เสี่ยงทาย) ✨")
+        self.fortune_title.setAlignment(Qt.AlignCenter)
+        self.fortune_title.setFont(QFont("Segoe UI", 14, QFont.Bold))
+
+        self.fortune_counter_lbl = QLabel("กดปุ่มด้านล่างเพื่อเปิดคุกกี้เสี่ยงทายได้เลย! (สุ่มได้ไม่จำกัดครั้ง)")
+        self.fortune_counter_lbl.setAlignment(Qt.AlignCenter)
+        self.fortune_counter_lbl.setFont(QFont("Segoe UI", 10))
+
+        img_row = QHBoxLayout()
+        img_row.addStretch()
+        self.fortune_image_label = QLabel("🐱✨\n(กดปุ่มด้านล่างเพื่อเสี่ยงทาย)")
+        self.fortune_image_label.setAlignment(Qt.AlignCenter)
+        self.fortune_image_label.setFixedSize(250, 250)
+        self.fortune_image_label.setFont(QFont("Segoe UI", 10))
+        img_row.addWidget(self.fortune_image_label)
+        img_row.addStretch()
+
+        self.fortune_text_label = QLabel("✨ พร้อมรับคำทำนายพลังบวกสำหรับวันนี้หรือยัง? ✨")
+        self.fortune_text_label.setAlignment(Qt.AlignCenter)
+        self.fortune_text_label.setWordWrap(True)
+        self.fortune_text_label.setFont(QFont("Segoe UI", 13, QFont.Bold))
+
+        fortune_btn_row = QHBoxLayout()
+        fortune_btn_row.addStretch()
+        self.fortune_draw_btn = QPushButton("🥠 เปิดคุกกี้เสี่ยงทาย!")
+        self.fortune_draw_btn.setMinimumSize(260, 48)
+        self.fortune_draw_btn.setFont(QFont("Segoe UI", 12, QFont.Bold))
+        self.fortune_draw_btn.setCursor(Qt.PointingHandCursor)
+        fortune_btn_row.addWidget(self.fortune_draw_btn)
+        fortune_btn_row.addStretch()
+
+        fortune_layout.addStretch()
+        fortune_layout.addWidget(self.fortune_title)
+        fortune_layout.addWidget(self.fortune_counter_lbl)
+        fortune_layout.addLayout(img_row)
+        fortune_layout.addWidget(self.fortune_text_label)
+        fortune_layout.addLayout(fortune_btn_row)
+        fortune_layout.addStretch()
+
+        fortune_page_layout.addWidget(self.fortune_card)
+        self.pages.addWidget(fortune_page)
+
         for btn in self.findChildren(QPushButton):
             btn.setFocusPolicy(Qt.NoFocus)
         for lst in self.findChildren(QListWidget):
@@ -351,7 +646,7 @@ class FortuneCookiesApp(QMainWindow):
 
     def _handle_spacebar_shortcut(self):
         focused = self.focusWidget()
-        if isinstance(focused, QSpinBox):
+        if isinstance(focused, (QSpinBox, QTimeEdit)):
             focused.clearFocus()
 
         if self.current_mode == "stopwatch":
@@ -359,17 +654,20 @@ class FortuneCookiesApp(QMainWindow):
                 self._handle_sw_stop()
             else:
                 self.stopwatch.start()
-        else:
+        elif self.current_mode == "countdown":
             if self.countdown._is_running:
                 self.countdown.stop()
             else:
                 self.countdown.start()
+        elif self.current_mode == "fortune":
+            self._draw_fortune()
 
     def _connect_signals(self):
         self.nav_sw_btn.clicked.connect(lambda: self._switch_mode("stopwatch"))
         self.nav_cd_btn.clicked.connect(lambda: self._switch_mode("countdown"))
+        self.nav_alarm_btn.clicked.connect(lambda: self._switch_mode("alarm"))
+        self.nav_fortune_btn.clicked.connect(lambda: self._switch_mode("fortune"))
 
-        # อัปเดตตัวเลขหน้าจอเป็นทศนิยม 2 ตำแหน่ง (00:00:00.00)
         self.stopwatch.time_updated.connect(
             lambda _: self.sw_display.setText(self._format_hundredths(self.stopwatch.get_elapsed_ms()))
         )
@@ -390,10 +688,130 @@ class FortuneCookiesApp(QMainWindow):
         self.cd_stop_btn.clicked.connect(self.countdown.stop)
         self.cd_reset_btn.clicked.connect(self.countdown.reset)
 
+        self.alarm_test_btn.clicked.connect(
+            lambda: self._play_alert_sound(
+                self.alarm_sound_combo.currentData(),
+                is_test=(self.alarm_sound_combo.currentData() != "christmas_bell"),
+                loop=False,
+            )
+        )
+        self.alarm_enable_btn.clicked.connect(self._enable_alarm)
+        self.alarm_disable_btn.clicked.connect(self._disable_alarm)
+
+        self.fortune_draw_btn.clicked.connect(self._draw_fortune)
+
         self.weather.weather_text_updated.connect(self.weather_label.setText)
         self.weather.weather_error.connect(self.weather_label.setText)
         self.refresh_weather_btn.clicked.connect(lambda: self.weather.fetch_weather())
         self.theme_btn.clicked.connect(self._cycle_theme)
+
+    # =========================================================
+    # ฟีเจอร์: คุกกี้เสี่ยงทาย (สุ่มได้ไม่จำกัดครั้ง + สุ่มรูปแมว)
+    # =========================================================
+    def _get_fortune_image_files(self):
+        if not os.path.isdir(FORTUNE_IMAGES_DIR):
+            return []
+        valid_exts = (".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp")
+        return [
+            os.path.join(FORTUNE_IMAGES_DIR, fname)
+            for fname in os.listdir(FORTUNE_IMAGES_DIR)
+            if fname.lower().endswith(valid_exts)
+        ]
+
+    def _draw_fortune(self):
+        self.fortune_count += 1
+
+        candidates = [f for f in FORTUNES if f != self.last_fortune_text] or FORTUNES
+        chosen_text = random.choice(candidates)
+        self.last_fortune_text = chosen_text
+
+        self.fortune_text_label.setText(chosen_text)
+        self.fortune_counter_lbl.setText(f"🍪 เปิดคุกกี้ไปแล้ว {self.fortune_count} ครั้ง (กดสุ่มต่อได้เรื่อย ๆ เลย!)")
+
+        img_files = self._get_fortune_image_files()
+        if img_files:
+            img_candidates = [p for p in img_files if p != self.last_fortune_image] or img_files
+            chosen_img = random.choice(img_candidates)
+            self.last_fortune_image = chosen_img
+
+            pixmap = QPixmap(chosen_img)
+            if not pixmap.isNull():
+                scaled = pixmap.scaled(
+                    self.fortune_image_label.width() - 8,
+                    self.fortune_image_label.height() - 8,
+                    Qt.KeepAspectRatio,
+                    Qt.SmoothTransformation,
+                )
+                self.fortune_image_label.setPixmap(scaled)
+                return
+
+        self.fortune_image_label.clear()
+        self.fortune_image_label.setText("🐱✨\n(ยังไม่มีรูปในโฟลเดอร์\nfortune_images)")
+
+    # =========================================================
+    # ฟีเจอร์: นาฬิกาปลุก (Page หลัก + Pop-up ปิด / เลื่อน 5 นาที)
+    # =========================================================
+    def _setup_alarm_timer(self):
+        self.alarm_timer = QTimer(self)
+        self.alarm_timer.timeout.connect(self._check_alarm)
+        self.alarm_timer.start(1000)
+
+    def _enable_alarm(self):
+        self.alarm_time = self.alarm_time_edit.time()
+        self.alarm_sound_key = self.alarm_sound_combo.currentData()
+        self.alarm_enabled = True
+        self.last_triggered_minute = ""
+
+        time_str = self.alarm_time.toString("HH:mm")
+        self.nav_alarm_btn.setText(f"⏰ {time_str}")
+        self.alarm_status_label.setText(f"✅ เปิดปลุกเวลา {time_str} น. ({self.alarm_sound_combo.currentText()})")
+
+    def _disable_alarm(self):
+        self.alarm_enabled = False
+        self._stop_alert_sound()
+        self.nav_alarm_btn.setText("⏰ Alarm: ปิด")
+        self.alarm_status_label.setText("🔕 สถานะ: ปิดการปลุกอยู่")
+
+    def _check_alarm(self):
+        if not self.alarm_enabled:
+            return
+
+        now = QTime.currentTime()
+        current_hm = now.toString("HH:mm")
+        target_hm = self.alarm_time.toString("HH:mm")
+
+        if current_hm == target_hm and self.last_triggered_minute != current_hm:
+            self.last_triggered_minute = current_hm
+            self._show_alarm_ringing_popup(target_hm)
+
+    def _show_alarm_ringing_popup(self, triggered_time_str):
+        self._play_alert_sound(self.alarm_sound_key, is_test=False, loop=True)
+
+        msg_box = QMessageBox(self)
+        msg_box.setWindowTitle("⏰ แจ้งเตือนนาฬิกาปลุก!")
+        msg_box.setIcon(QMessageBox.Information)
+        msg_box.setText(f"🔔 ได้เวลา {triggered_time_str} น. แล้วครับ!")
+        msg_box.setInformativeText("เลือก 'เลื่อนปลุก 5 นาที' หรือ 'ปิดนาฬิกาปลุก'")
+
+        snooze_btn = msg_box.addButton("💤 เลื่อนปลุก 5 นาที", QMessageBox.ActionRole)
+        dismiss_btn = msg_box.addButton("🔕 ปิดนาฬิกาปลุก", QMessageBox.AcceptRole)
+        msg_box.setDefaultButton(dismiss_btn)
+
+        msg_box.exec_()
+        self._stop_alert_sound()
+
+        if msg_box.clickedButton() == snooze_btn:
+            new_time = QTime.currentTime().addSecs(5 * 60)
+            self.alarm_time = QTime(new_time.hour(), new_time.minute())
+            self.alarm_time_edit.setTime(self.alarm_time)
+            self.alarm_enabled = True
+            self.last_triggered_minute = ""
+
+            new_str = self.alarm_time.toString("HH:mm")
+            self.nav_alarm_btn.setText(f"⏰ {new_str}")
+            self.alarm_status_label.setText(f"💤 เลื่อนปลุกไปเวลา {new_str} น. (อีก 5 นาที)")
+        else:
+            self._disable_alarm()
 
     def _load_longest_time(self):
         if os.path.exists(BEST_TIME_FILE):
@@ -513,7 +931,8 @@ class FortuneCookiesApp(QMainWindow):
 
     def _switch_mode(self, mode):
         self.current_mode = mode
-        self.pages.setCurrentIndex(0 if mode == "stopwatch" else 1)
+        mode_map = {"stopwatch": 0, "countdown": 1, "alarm": 2, "fortune": 3}
+        self.pages.setCurrentIndex(mode_map.get(mode, 0))
         self._update_nav_styles()
 
     def _update_nav_styles(self):
@@ -521,12 +940,10 @@ class FortuneCookiesApp(QMainWindow):
         active_style = f"background-color: {t['tab_active']}; color: white; border: 2px solid {t['border']};"
         inactive_style = f"background-color: {t['btn_sub']}; color: {t['text']}; border: 1px solid {t['border']};"
 
-        if self.current_mode == "stopwatch":
-            self.nav_sw_btn.setStyleSheet(active_style)
-            self.nav_cd_btn.setStyleSheet(inactive_style)
-        else:
-            self.nav_sw_btn.setStyleSheet(inactive_style)
-            self.nav_cd_btn.setStyleSheet(active_style)
+        self.nav_sw_btn.setStyleSheet(active_style if self.current_mode == "stopwatch" else inactive_style)
+        self.nav_cd_btn.setStyleSheet(active_style if self.current_mode == "countdown" else inactive_style)
+        self.nav_alarm_btn.setStyleSheet(active_style if self.current_mode == "alarm" else inactive_style)
+        self.nav_fortune_btn.setStyleSheet(active_style if self.current_mode == "fortune" else inactive_style)
 
     def _handle_cd_set(self):
         self.countdown.set_time(
@@ -536,7 +953,9 @@ class FortuneCookiesApp(QMainWindow):
         )
 
     def _handle_cd_finished(self, message):
+        self._play_alert_sound(self.alarm_sound_key, is_test=False, loop=False)
         QMessageBox.information(self, "⏰ แจ้งเตือนหมดเวลา", message)
+        self._stop_alert_sound()
 
     def _cycle_theme(self):
         self.current_theme_idx = (self.current_theme_idx + 1) % len(self.theme_order)
@@ -549,9 +968,13 @@ class FortuneCookiesApp(QMainWindow):
         if theme_key == "christmas":
             self.sw_title.setText("🎅 STOPWATCH (จับเวลาเดินหน้า) 🎄")
             self.cd_title.setText("🎁 COUNTDOWN TIMER (จับเวลาถอยหลัง) ❄️")
+            self.alarm_title.setText("🔔 ALARM CLOCK (ตั้งนาฬิกาปลุก) 🎄")
+            self.fortune_title.setText("🎄 FORTUNE COOKIES (คุกกี้เสี่ยงทาย) 🎁")
         else:
             self.sw_title.setText("⏱️ STOPWATCH (จับเวลาเดินหน้า)")
             self.cd_title.setText("⏳ COUNTDOWN TIMER (จับเวลาถอยหลัง)")
+            self.alarm_title.setText("⏰ ALARM CLOCK (ตั้งนาฬิกาปลุก)")
+            self.fortune_title.setText("🥠 FORTUNE COOKIES (คุกกี้เสี่ยงทาย) ✨")
 
         self.setStyleSheet(f"""
             QMainWindow, QWidget {{
@@ -574,7 +997,7 @@ class FortuneCookiesApp(QMainWindow):
                 border-radius: 6px;
                 padding: 4px;
             }}
-            QSpinBox {{
+            QSpinBox, QTimeEdit, QComboBox {{
                 background-color: {t['bg']};
                 color: {t['text']};
                 border: 1px solid {t['border']};
@@ -601,8 +1024,19 @@ class FortuneCookiesApp(QMainWindow):
         self.cd_stop_btn.setStyleSheet(f"background-color: {t['btn_stop']}; color: white; border: none;")
         self.cd_reset_btn.setStyleSheet(f"background-color: {t['btn_reset']}; color: white; border: none;")
 
+        self.alarm_enable_btn.setStyleSheet(f"background-color: {t['btn_start']}; color: white; border: none;")
+        self.alarm_disable_btn.setStyleSheet(f"background-color: {t['btn_stop']}; color: white; border: none;")
+
+        self.fortune_draw_btn.setStyleSheet(f"background-color: {t['btn_start']}; color: white; border: none;")
+        self.fortune_image_label.setStyleSheet(
+            f"background-color: {t['bg']}; border: 2px dashed {t['border']}; border-radius: 12px; padding: 4px;"
+        )
+        self.fortune_text_label.setStyleSheet(f"color: {t['subtext']};")
+
         self.sw_display.setStyleSheet(f"color: {t['subtext']};")
         self.cd_display.setStyleSheet(f"color: {t['subtext']};")
+        self.alarm_time_edit.setStyleSheet(f"color: {t['subtext']}; background-color: {t['bg']}; border: 2px solid {t['border']}; border-radius: 10px;")
+        self.alarm_status_label.setStyleSheet(f"color: {t['subtext']};")
         self.longest_label.setStyleSheet(f"color: {t['subtext']};")
         self.weather_label.setStyleSheet(f"color: {t['subtext']};")
         self._update_nav_styles()
