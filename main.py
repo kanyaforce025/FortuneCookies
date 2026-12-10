@@ -10,8 +10,8 @@ import tempfile
 import threading
 import winsound
 from datetime import datetime
-from PyQt5.QtCore import Qt, QLocale, QTimer, QTime, QPointF
-from PyQt5.QtGui import QFont, QKeySequence, QPixmap, QPainter, QColor
+from PyQt5.QtCore import Qt, QLocale, QTimer, QTime, QPointF, QPoint, QEvent
+from PyQt5.QtGui import QFont, QKeySequence, QPixmap, QPainter, QColor, QPolygon
 from PyQt5.QtWidgets import (
     QApplication,
     QMainWindow,
@@ -136,9 +136,6 @@ THEMES = {
 }
 
 
-# =========================================================
-# เอฟเฟกต์หิมะตกโปรยปรายบนพื้นหลัง (คลิกปุ่มทะลุผ่านได้ 100%)
-# =========================================================
 class SnowfallOverlay(QWidget):
     def __init__(self, parent=None, flake_count=45):
         super().__init__(parent)
@@ -207,13 +204,11 @@ class FortuneCookiesApp(QMainWindow):
         self.longest_ms = 0
         self.longest_time_str = "00:00:00.00"
 
-        # ตัวแปรระบบนาฬิกาปลุก
         self.alarm_enabled = False
         self.alarm_time = QTime(7, 0)
         self.alarm_sound_key = "bell"
         self.last_triggered_minute = ""
 
-        # ตัวแปรเก็บประวัติการสุ่ม Fortune
         self.fortune_count = 0
         self.last_fortune_text = ""
         self.last_fortune_image = ""
@@ -228,7 +223,6 @@ class FortuneCookiesApp(QMainWindow):
         self._connect_signals()
         self._setup_alarm_timer()
 
-        # สร้างชั้นหิมะตกคลุมทับหน้าต่างหลัก (ตั้งค่าให้คลิกทะลุผ่านได้)
         self.snow_overlay = SnowfallOverlay(self.centralWidget())
         self.snow_overlay.setGeometry(self.centralWidget().rect())
         self.snow_overlay.raise_()
@@ -239,15 +233,41 @@ class FortuneCookiesApp(QMainWindow):
         self._switch_mode("stopwatch")
         self.weather.fetch_weather()
 
+    # ดักปุ่ม Spacebar ที่พิมพ์ในช่อง SpinBox/TimeEdit ให้สั่ง Start/Stop ได้ทันที
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.KeyPress and event.key() == Qt.Key_Space:
+            self._handle_spacebar_shortcut()
+            return True
+        return super().eventFilter(obj, event)
+
     def resizeEvent(self, event):
         super().resizeEvent(event)
         if hasattr(self, "snow_overlay") and self.centralWidget():
             self.snow_overlay.setGeometry(self.centralWidget().rect())
             self.snow_overlay.raise_()
 
-    # =========================================================
-    # ระบบสร้างและเล่นเสียงกล่องดนตรี + เสียงเอฟเฟกต์คุกกี้เสี่ยงทาย
-    # =========================================================
+    # สร้างรูปลูกศรสามเหลี่ยมชี้ขึ้น (▲) และชี้ลง (▼) คมชัดตามสีธีม
+    def _create_arrow_icons(self, color_hex: str):
+        up_path = os.path.join(tempfile.gettempdir(), f"fc_up_{color_hex.strip('#')}.png")
+        down_path = os.path.join(tempfile.gettempdir(), f"fc_down_{color_hex.strip('#')}.png")
+
+        for path, is_up in [(up_path, True), (down_path, False)]:
+            pix = QPixmap(20, 14)
+            pix.fill(Qt.transparent)
+            p = QPainter(pix)
+            p.setRenderHint(QPainter.Antialiasing)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(color_hex))
+            if is_up:
+                poly = QPolygon([QPoint(10, 2), QPoint(2, 12), QPoint(18, 12)])
+            else:
+                poly = QPolygon([QPoint(2, 2), QPoint(18, 2), QPoint(10, 12)])
+            p.drawPolygon(poly)
+            p.end()
+            pix.save(path, "PNG")
+
+        return up_path.replace("\\", "/"), down_path.replace("\\", "/")
+
     def _build_wav_file(self, notes, filename="fortunecookies_alert.wav"):
         sample_rate = 44100
         tmp_path = os.path.join(tempfile.gettempdir(), filename)
@@ -341,9 +361,6 @@ class FortuneCookiesApp(QMainWindow):
 
         threading.Thread(target=_sound_worker, daemon=True).start()
 
-    # =========================================================
-    # ฟังก์ชันจัดรูปแบบทศนิยม 2 ตำแหน่ง (00:00:00.00)
-    # =========================================================
     def _format_hundredths(self, total_ms: int) -> str:
         if total_ms < 0:
             total_ms = 0
@@ -532,7 +549,6 @@ class FortuneCookiesApp(QMainWindow):
         self.cd_hint.setAlignment(Qt.AlignCenter)
         self.cd_hint.setFont(QFont("Segoe UI", 9))
 
-        # แถวปุ่มตั้งเวลาด่วน (Pomodoro Presets)
         pomo_row = QHBoxLayout()
         pomo_row.setSpacing(10)
         self.pomo_focus_btn = QPushButton("🍅 โฟกัส 25 นาที")
@@ -569,9 +585,13 @@ class FortuneCookiesApp(QMainWindow):
         self.cd_set_btn.setCursor(Qt.PointingHandCursor)
 
         for w in [self.hour_spin, self.min_spin, self.sec_spin, self.cd_set_btn]:
-            w.setMinimumHeight(40)
+            w.setMinimumHeight(42)
             w.setFont(QFont("Consolas", 11, QFont.Bold))
             spin_row.addWidget(w)
+
+        for sp in [self.hour_spin, self.min_spin, self.sec_spin]:
+            sp.installEventFilter(self)
+            sp.lineEdit().installEventFilter(self)
 
         cd_btn_row = QHBoxLayout()
         cd_btn_row.setSpacing(12)
@@ -625,7 +645,8 @@ class FortuneCookiesApp(QMainWindow):
         self.alarm_time_edit.setTime(self.alarm_time)
         self.alarm_time_edit.setAlignment(Qt.AlignCenter)
         self.alarm_time_edit.setFont(QFont("Consolas", 42, QFont.Bold))
-        self.alarm_time_edit.setMinimumSize(240, 76)
+        self.alarm_time_edit.setMinimumSize(320, 82)
+        self.alarm_time_edit.installEventFilter(self)
         time_box_row.addWidget(self.alarm_time_edit)
         time_box_row.addStretch()
 
@@ -677,7 +698,7 @@ class FortuneCookiesApp(QMainWindow):
         self.pages.addWidget(alarm_page)
 
         # -----------------------------------------------------
-        # หน้า 4 (index 3): FORTUNE COOKIES PAGE + ประวัติคำทำนายล่าสุด
+        # หน้า 4 (index 3): FORTUNE COOKIES PAGE
         # -----------------------------------------------------
         fortune_page = QWidget()
         fortune_page_layout = QVBoxLayout(fortune_page)
@@ -719,7 +740,6 @@ class FortuneCookiesApp(QMainWindow):
         fortune_btn_row.addWidget(self.fortune_draw_btn)
         fortune_btn_row.addStretch()
 
-        # กล่องแสดงประวัติคำทำนายล่าสุด 5 รายการ
         self.fortune_history_title = QLabel("📜 ประวัติคำทำนายล่าสุด (5 ครั้งล่าสุด):")
         self.fortune_history_title.setFont(QFont("Segoe UI", 9, QFont.Bold))
 
@@ -747,11 +767,16 @@ class FortuneCookiesApp(QMainWindow):
 
     def _setup_shortcuts(self):
         self.space_shortcut = QShortcut(QKeySequence(Qt.Key_Space), self)
+        self.space_shortcut.setContext(Qt.ApplicationShortcut)
         self.space_shortcut.activated.connect(self._handle_spacebar_shortcut)
 
     def _handle_spacebar_shortcut(self):
         focused = self.focusWidget()
         if isinstance(focused, (QSpinBox, QTimeEdit)):
+            focused.interpretText()
+            focused.clearFocus()
+        elif focused and isinstance(focused.parent(), QSpinBox):
+            focused.parent().interpretText()
             focused.clearFocus()
 
         if self.current_mode == "stopwatch":
@@ -763,6 +788,13 @@ class FortuneCookiesApp(QMainWindow):
             if self.countdown._is_running:
                 self.countdown.stop()
             else:
+                spin_total = (
+                    self.hour_spin.value() * 3600
+                    + self.min_spin.value() * 60
+                    + self.sec_spin.value()
+                )
+                if getattr(self.countdown, "_remaining_ms", 0) <= 0 and spin_total > 0:
+                    self._handle_cd_set()
                 self.countdown.start()
         elif self.current_mode == "fortune":
             self._draw_fortune()
@@ -786,10 +818,13 @@ class FortuneCookiesApp(QMainWindow):
         self.lap_export_btn.clicked.connect(self._export_lap_csv)
         self.lap_clear_btn.clicked.connect(self._clear_lap)
 
-        # ปุ่มลัด Pomodoro ในหน้า Countdown
         self.pomo_focus_btn.clicked.connect(lambda: self._set_pomodoro_preset(25))
         self.pomo_short_btn.clicked.connect(lambda: self._set_pomodoro_preset(5))
         self.pomo_long_btn.clicked.connect(lambda: self._set_pomodoro_preset(15))
+
+        self.hour_spin.valueChanged.connect(self._sync_spinbox_to_countdown)
+        self.min_spin.valueChanged.connect(self._sync_spinbox_to_countdown)
+        self.sec_spin.valueChanged.connect(self._sync_spinbox_to_countdown)
 
         self.countdown.time_updated.connect(self.cd_display.setText)
         self.countdown.finished.connect(self._handle_cd_finished)
@@ -815,19 +850,23 @@ class FortuneCookiesApp(QMainWindow):
         self.refresh_weather_btn.clicked.connect(lambda: self.weather.fetch_weather())
         self.theme_btn.clicked.connect(self._cycle_theme)
 
-    # =========================================================
-    # ฟีเจอร์: โหมด Pomodoro Preset ในหน้า Countdown
-    # =========================================================
+    def _sync_spinbox_to_countdown(self):
+        if not self.countdown._is_running:
+            self._handle_cd_set()
+
     def _set_pomodoro_preset(self, minutes: int):
         self.countdown.stop()
+        self.hour_spin.blockSignals(True)
+        self.min_spin.blockSignals(True)
+        self.sec_spin.blockSignals(True)
         self.hour_spin.setValue(0)
         self.min_spin.setValue(minutes)
         self.sec_spin.setValue(0)
+        self.hour_spin.blockSignals(False)
+        self.min_spin.blockSignals(False)
+        self.sec_spin.blockSignals(False)
         self.countdown.set_time(0, minutes, 0)
 
-    # =========================================================
-    # ฟีเจอร์: คุกกี้เสี่ยงทาย (เสียงกรุ๊งกริ๊ง + รูปแมว + ประวัติ 5 รายการล่าสุด)
-    # =========================================================
     def _get_fortune_image_files(self):
         if not os.path.isdir(FORTUNE_IMAGES_DIR):
             return []
@@ -849,7 +888,6 @@ class FortuneCookiesApp(QMainWindow):
         self.fortune_text_label.setText(chosen_text)
         self.fortune_counter_lbl.setText(f"🍪 เปิดคุกกี้ไปแล้ว {self.fortune_count} ครั้ง (กดสุ่มต่อได้เรื่อย ๆ เลย!)")
 
-        # อัปเดตประวัติคำทำนาย 5 รายการล่าสุด
         time_now = datetime.now().strftime("%H:%M:%S")
         self.fortune_history.insert(0, f"[{time_now}] ครั้งที่ {self.fortune_count}: {chosen_text}")
         self.fortune_history = self.fortune_history[:5]
@@ -857,7 +895,6 @@ class FortuneCookiesApp(QMainWindow):
         for record in self.fortune_history:
             self.fortune_history_list.addItem(record)
 
-        # สุ่มรูปภาพจากโฟลเดอร์ fortune_images
         img_files = self._get_fortune_image_files()
         if img_files:
             img_candidates = [p for p in img_files if p != self.last_fortune_image] or img_files
@@ -878,9 +915,6 @@ class FortuneCookiesApp(QMainWindow):
         self.fortune_image_label.clear()
         self.fortune_image_label.setText("🐱✨\n(ยังไม่มีรูปในโฟลเดอร์\nfortune_images)")
 
-    # =========================================================
-    # ฟีเจอร์: นาฬิกาปลุก (Page หลัก + Pop-up ปิด / เลื่อน 5 นาที)
-    # =========================================================
     def _setup_alarm_timer(self):
         self.alarm_timer = QTimer(self)
         self.alarm_timer.timeout.connect(self._check_alarm)
@@ -1170,7 +1204,56 @@ class FortuneCookiesApp(QMainWindow):
 
         self.sw_display.setStyleSheet(f"color: {t['subtext']};")
         self.cd_display.setStyleSheet(f"color: {t['subtext']};")
-        self.alarm_time_edit.setStyleSheet(f"color: {t['subtext']}; background-color: {t['bg']}; border: 2px solid {t['border']}; border-radius: 10px;")
+
+        up_arrow_url, down_arrow_url = self._create_arrow_icons(t['subtext'])
+        self.alarm_time_edit.setStyleSheet(f"""
+            QTimeEdit {{
+                color: {t['subtext']};
+                background-color: {t['bg']};
+                border: 2px solid {t['border']};
+                border-radius: 10px;
+                padding-left: 16px;
+                padding-right: 48px;
+            }}
+            QTimeEdit::up-button {{
+                subcontrol-origin: border;
+                subcontrol-position: top right;
+                width: 40px;
+                height: 36px;
+                background-color: {t['btn_sub']};
+                border-left: 1px solid {t['border']};
+                border-bottom: 1px solid {t['border']};
+                border-top-right-radius: 8px;
+                margin-top: 2px;
+                margin-right: 2px;
+            }}
+            QTimeEdit::down-button {{
+                subcontrol-origin: border;
+                subcontrol-position: bottom right;
+                width: 40px;
+                height: 36px;
+                background-color: {t['btn_sub']};
+                border-left: 1px solid {t['border']};
+                border-top: 1px solid {t['border']};
+                border-bottom-right-radius: 8px;
+                margin-bottom: 2px;
+                margin-right: 2px;
+            }}
+            QTimeEdit::up-button:hover, QTimeEdit::down-button:hover {{
+                background-color: {t['accent']};
+            }}
+            QTimeEdit::up-arrow {{
+                image: url({up_arrow_url});
+                width: 18px;
+                height: 12px;
+            }}
+            QTimeEdit::down-arrow {{
+                image: url({down_arrow_url});
+                width: 18px;
+                height: 12px;
+            }}
+        """)
+
         self.alarm_status_label.setStyleSheet(f"color: {t['subtext']};")
         self.longest_label.setStyleSheet(f"color: {t['subtext']};")
         self.weather_label.setStyleSheet(f"color: {t['subtext']};")
